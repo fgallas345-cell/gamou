@@ -313,6 +313,16 @@ function draw(){
   ctx.fillText(hom,CX,1773);
 
   ctx.fillStyle='#e8dcb6';ctx.font='500 32px Poppins, sans-serif';ctx.fillText('Infos : +221 77 578 00 43',CX,1862);
+  scheduleBlob();
+}
+
+/* Image JPEG préparée à l'avance : Safari (iPhone) n'ouvre le menu de partage
+   que si l'appel suit immédiatement le toucher, sans attente. */
+var blobCache=null,blobVer=0,blobTimer=null;
+function scheduleBlob(){
+  blobVer++;blobCache=null;clearTimeout(blobTimer);
+  var v=blobVer;
+  blobTimer=setTimeout(function(){toBlob().then(function(b){if(v===blobVer)blobCache=b;},function(){});},200);
 }
 
 /* ---------- photo ---------- */
@@ -423,13 +433,14 @@ function showImage(blob){
 }
 function hideOut(){$('out').style.display='none';}
 function lock(on){busy=on;$('dl').disabled=on;$('share').disabled=on;}
-async function render(){draw();if(document.fonts&&document.fonts.ready){try{await document.fonts.ready;}catch(_){}draw();}return toBlob();}
+function render(){return blobCache?Promise.resolve(blobCache):toBlob();}
 
 var dlCap=null;
 if(window.claude&&typeof window.claude.use==='function'){
   Promise.resolve().then(function(){return window.claude.use('downloads');}).then(function(d){dlCap=d;}).catch(function(){});
 }
 var isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+if(isIOS)$('dl').textContent='Enregistrer dans Photos';
 
 $('dl').addEventListener('click',async function(){
   if(busy||!ready())return;
@@ -440,8 +451,19 @@ $('dl').addEventListener('click',async function(){
       try{await dlCap.save({filename:fname(),data:blob});msg('Image enregistrée. Publiez-la en statut !');return;}
       catch(err){if(err&&err.code==='declined'){msg('Téléchargement annulé.');return;}}
     }
+    if(isIOS){
+      var file=new File([blob],fname(),{type:'image/jpeg'});
+      if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
+        msg('Touchez « Enregistrer l\'image » dans le menu.');
+        try{await navigator.share({files:[file]});msg('✅ Image enregistrée dans vos Photos. Publiez-la en statut !');return;}
+        catch(err){if(err&&err.name==='AbortError'){msg('');return;}}
+      }
+      showImage(blob);
+      msg('Appuyez longuement sur l\'image ci-dessous puis « Enregistrer dans Photos ».');
+      $('out').scrollIntoView({block:'nearest',behavior:'smooth'});
+      return;
+    }
     showImage(blob);
-    if(isIOS){msg('Appuyez longuement sur l\'image ci-dessous puis « Enregistrer dans Photos ».');return;}
     var a=document.createElement('a');a.href=outUrl;a.download=fname();
     document.body.appendChild(a);a.click();a.remove();
     msg('Image téléchargée. Publiez-la en statut !');
